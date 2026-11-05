@@ -52,6 +52,9 @@ Query round-trip latency, `MEAS:VOLT?`, 1 client × 2000 queries, loopback ([`re
 | one `send()` | off | 67 µs | 14,028 | 45 µs | 18,872 |
 | text, then `\n` | **off** | **44,023 µs** | **23** | 52 µs | 17,965 |
 
+- **Reproduced in CI on GitHub's runners** (500 queries, [run 41974154097](https://github.com/Other-Now/scpi-engine/actions/runs/41974154097)):
+  - Ubuntu 24.04 (native Linux, not WSL): p50 **41.0 ms**, 24 qps, against 31.8 µs and 29,396 qps with the default writes.
+  - Windows Server 2022: 31.0 µs and 27,823 qps, no stall.
 - On Linux the bad combination is **580× slower**, and every single query pays it: p50 44.0 ms, p99 48.1 ms, in all three runs I did. 8 clients don't help (181 qps total).
 - Either fix alone is enough: one write per response, or TCP_NODELAY.
 - **Windows loopback doesn't show it at all.** A developer on Windows would never see this bug; the Linux test rig would. (Only loopback was measured on Windows. Over a real network Windows also delays ACKs, so don't assume it's immune.)
@@ -78,9 +81,9 @@ With 8 concurrent clients the server sustained 60–99k queries/s on loopback (o
 |---|---:|---|
 | GCC 13 + ASan + UBSan, stand-in mutation driver, 2 min, seed 1 | 501,760 | no crash, no invariant failure |
 | same, 10 min, seed 2 ([`results/fuzz-gcc-asan-600s.txt`](results/fuzz-gcc-asan-600s.txt)) | 2,952,192 | no crash, no invariant failure |
-| clang libFuzzer (coverage-guided), 5 min | CI only | |
+| clang libFuzzer (coverage-guided) + ASan + UBSan, 5 min, CI | 2,244,033 | no crash, no invariant failure |
 
-Beyond crashes, the target checks that every response is exactly one line, that every queued error code is one the parser is meant to produce, and that the queue drains within 21 reads. **The fuzzer found nothing.** The things that usually break hand-written parsers were designed out up front rather than found: numbers go through `std::from_chars` (no `stod` exceptions on `1e999`; reported as -120), suffix digits are range-checked (`SOUR99999999999999` is -114, not an overflow), and pattern matching branches only on optional nodes, so its cost doesn't depend on input length. The stand-in driver isn't coverage-guided, so the CI libFuzzer run is the stronger evidence.
+Beyond crashes, the target checks that every response is exactly one line, that every queued error code is one the parser is meant to produce, and that the queue drains within 21 reads. **The fuzzer found nothing.** The things that usually break hand-written parsers were designed out up front rather than found: numbers go through `std::from_chars` (no `stod` exceptions on `1e999`; reported as -120), suffix digits are range-checked (`SOUR99999999999999` is -114, not an overflow), and pattern matching branches only on optional nodes, so its cost doesn't depend on input length. The stand-in driver isn't coverage-guided; the CI libFuzzer run is, and it agrees.
 
 ### 4. What the client-side tests caught
 
