@@ -1,0 +1,78 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "8.0.x" }
+
+      - name: Build (CMake)
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release -j 4
+          if [ "$RUNNER_OS" = Windows ]; then BIN=build/Release; EXT=.exe; else BIN=build; EXT=; fi
+          echo "BIN=$PWD/$BIN" >> "$GITHUB_ENV"
+          echo "SCPI_SIM=$PWD/$BIN/scpi-sim$EXT" >> "$GITHUB_ENV"
+
+      - name: C++ unit tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Python / PyVISA tests
+        run: |
+          pip install pyvisa pyvisa-py pytest conan
+          python -m pytest -v tests/python
+
+      - name: .NET client - pack to a local NuGet feed and test the package
+        run: |
+          dotnet pack clients/dotnet/ScpiClient -c Release -o artifacts/nuget
+          dotnet test clients/dotnet/ScpiClient.Tests
+
+      - name: Conan package
+        run: |
+          conan profile detect --force
+          conan create . --build=missing
+
+      - name: Benchmark
+        run: python scripts/bench.py "$BIN" --queries 500 --out "results/bench-ci-${{ matrix.os }}.txt"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.os }}
+          path: |
+            results/bench-ci-*.txt
+            artifacts/nuget/*.nupkg
+
+  fuzz:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build libFuzzer target (clang, ASan + UBSan)
+        run: |
+          cmake -S . -B build-fuzz -DCMAKE_CXX_COMPILER=clang++ -DSCPI_FUZZ=ON -DSCPI_BUILD_TOOLS=OFF
+          cmake --build build-fuzz -j 4
+      - name: Fuzz for 5 minutes
+        run: |
+          mkdir -p work && cp fuzz/corpus/* work/
+          cd build-fuzz && ./fuzz-parser ../work -max_total_time=300 -max_len=4096 -print_final_stats=1 2>&1 | tail -25
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-crash
+          path: build-fuzz/crash-*

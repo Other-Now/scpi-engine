@@ -1,0 +1,1 @@
+FUZZ execs=2952192 secs=600.2 execs_per_sec=4919 corpus=4096 crashes=0

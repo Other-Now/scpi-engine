@@ -1,0 +1,9 @@
+build/
+build-*/
+artifacts/
+bin/
+obj/
+CMakeUserPresets.json
+__pycache__/
+crash-input
+crash-*

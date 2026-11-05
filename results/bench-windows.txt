@@ -1,0 +1,14 @@
+# Windows 11 Intel64 Family 6 Model 158 Stepping 10, GenuineIntel
+PARSE ns_per_line=931 lines_per_sec=1074394 line="MEAS:VOLT?"
+PARSE ns_per_line=1743 lines_per_sec=573737 line="SOUR2:VOLT 3.3;CURR 0.5"
+PARSE ns_per_line=452 lines_per_sec=2214323 line="*IDN?"
+PARSE ns_per_line=3332 lines_per_sec=300134 line="SOURce1:VOLTage:LEVel:IMMediate:AMPLitude 1500 mV;:OUTPut1:STATe ON;:MEASure1:SCALar:CURRent:DC?"
+PARSE ns_per_line=567 lines_per_sec=1763737 line="SYST:ERR?"
+CONFIG [default] NET clients=1 queries=2000 qps=20040 p50_us=45.4 p99_us=77.8 max_us=1513.5
+CONFIG [default] NET clients=8 queries=16000 qps=98843 p50_us=68.9 p99_us=205.6 max_us=1316.5
+CONFIG [--split-writes] NET clients=1 queries=2000 qps=17685 p50_us=51.5 p99_us=93.6 max_us=1176.0
+CONFIG [--split-writes] NET clients=8 queries=16000 qps=74268 p50_us=87.4 p99_us=275.7 max_us=4006.8
+CONFIG [--no-nodelay] NET clients=1 queries=2000 qps=18872 p50_us=45.0 p99_us=83.3 max_us=4672.5
+CONFIG [--no-nodelay] NET clients=8 queries=16000 qps=95289 p50_us=71.2 p99_us=195.3 max_us=1699.6
+CONFIG [--split-writes --no-nodelay] NET clients=1 queries=2000 qps=17965 p50_us=51.6 p99_us=80.5 max_us=1258.2
+CONFIG [--split-writes --no-nodelay] NET clients=8 queries=16000 qps=73498 p50_us=87.4 p99_us=278.8 max_us=2375.7

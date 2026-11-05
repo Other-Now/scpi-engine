@@ -1,0 +1,14 @@
+# Linux 6.18.33.2-microsoft-standard-WSL2 x86_64
+PARSE ns_per_line=792 lines_per_sec=1262830 line="MEAS:VOLT?"
+PARSE ns_per_line=829 lines_per_sec=1206703 line="SOUR2:VOLT 3.3;CURR 0.5"
+PARSE ns_per_line=212 lines_per_sec=4718245 line="*IDN?"
+PARSE ns_per_line=2233 lines_per_sec=447783 line="SOURce1:VOLTage:LEVel:IMMediate:AMPLitude 1500 mV;:OUTPut1:STATe ON;:MEASure1:SCALar:CURRent:DC?"
+PARSE ns_per_line=362 lines_per_sec=2759778 line="SYST:ERR?"
+CONFIG [default] NET clients=1 queries=2000 qps=13303 p50_us=68.2 p99_us=128.2 max_us=750.9
+CONFIG [default] NET clients=8 queries=16000 qps=29783 p50_us=86.0 p99_us=4297.8 max_us=39244.7
+CONFIG [--split-writes] NET clients=1 queries=2000 qps=10616 p50_us=85.8 p99_us=222.0 max_us=1733.2
+CONFIG [--split-writes] NET clients=8 queries=16000 qps=59621 p50_us=99.2 p99_us=482.1 max_us=4491.0
+CONFIG [--no-nodelay] NET clients=1 queries=2000 qps=14028 p50_us=67.2 p99_us=131.2 max_us=458.3
+CONFIG [--no-nodelay] NET clients=8 queries=16000 qps=90137 p50_us=65.5 p99_us=309.2 max_us=1321.9
+CONFIG [--split-writes --no-nodelay] NET clients=1 queries=2000 qps=23 p50_us=44022.6 p99_us=48089.5 max_us=57504.2
+CONFIG [--split-writes --no-nodelay] NET clients=8 queries=16000 qps=181 p50_us=44027.5 p99_us=48073.9 max_us=59778.3
