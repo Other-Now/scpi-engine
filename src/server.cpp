@@ -1,5 +1,6 @@
 #include "scpi/server.hpp"
 
+#include <chrono>
 #include <thread>
 
 namespace scpi {
@@ -48,6 +49,19 @@ void shutdown_both(net::socket_t s) {
   shutdown(s, SHUT_RDWR);
 #endif
 }
+
+// Makes a recv() blocked in another thread return. On Linux shutdown() does
+// that. On Windows it doesn't: the recv stayed blocked until the FIN_WAIT_2
+// timer (120 s) tore the connection down, so stop() took 2 minutes on the CI
+// runner. CancelIoEx aborts the pending recv, and after shutdown() any later
+// recv fails at once. The owning thread still does the closesocket, so a
+// handle value can't be reused under it.
+void wake_reader(net::socket_t s) {
+  shutdown_both(s);
+#ifdef _WIN32
+  CancelIoEx(reinterpret_cast<HANDLE>(s), nullptr);
+#endif
+}
 }  // namespace
 
 void Server::stop() {
@@ -62,8 +76,10 @@ void Server::stop() {
   // engine is embedded in a host that stops the server and frees the engine
   // (results/asan-server-stop-before-fix.txt). Wake each recv() and wait.
   std::unique_lock<std::mutex> lk(mu_);
-  for (net::socket_t s : conns_) shutdown_both(s);
-  idle_.wait(lk, [this] { return clients_.load() == 0; });
+  // Re-wake every 100 ms in case a thread was between two recv() calls.
+  do {
+    for (net::socket_t s : conns_) wake_reader(s);
+  } while (!idle_.wait_for(lk, std::chrono::milliseconds(100), [this] { return clients_.load() == 0; }));
 }
 
 void Server::serve(net::socket_t s) {

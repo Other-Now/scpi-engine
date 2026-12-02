@@ -84,7 +84,10 @@ namespace Scpi.SimHost.Tests
             using var c = new ScpiClient("127.0.0.1", server.Port);
             Assert.StartsWith("SCPI-ENGINE", c.Query("*IDN?"));
             Assert.Equal(1, server.Clients);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             server.Dispose();  // returns only once the client thread has exited
+            // Windows once took 120 s here: shutdown() didn't wake the blocked recv.
+            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"stop took {sw.Elapsed}");
             Assert.Throws<System.IO.IOException>(() => c.Query("*IDN?"));
         }
     }

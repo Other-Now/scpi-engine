@@ -1,5 +1,6 @@
 // Parser and instrument unit tests. No framework: CHECK records failures
 // and main() returns non-zero if any failed.
+#include <chrono>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -180,8 +181,11 @@ void server_stop_closes_clients() {
   char buf[256];
   scpi::net::send_all(c, "*IDN?\n");
   CHECK_EQ(scpi::net::recv_some(c, buf, sizeof buf) > 0, true);
+  auto t0 = std::chrono::steady_clock::now();
   srv.stop();
   acceptor.join();
+  // Windows once took 120 s here (blocked recv not woken by shutdown).
+  CHECK_EQ(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(5), true);
   CHECK_EQ(srv.clients(), 0);
   if (srv.clients() == 0) {  // else the client thread is still live; recv would block
     psu.reset();
