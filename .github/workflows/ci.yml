@@ -56,7 +56,7 @@ jobs:
           dotnet test clients/dotnet/ScpiClient.Tests
 
       - name: C# simulation host - xUnit (engine loaded via P/Invoke, fault injection)
-        run: dotnet test clients/dotnet/Scpi.SimHost.Tests
+        run: dotnet test clients/dotnet/Scpi.SimHost.Tests --logger "console;verbosity=normal"
 
       - name: C# simulation host - run scenarios and P/Invoke bench
         run: |
