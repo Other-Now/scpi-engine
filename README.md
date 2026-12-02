@@ -13,7 +13,7 @@ src/instrument.cpp        simulated 2-channel bench power supply (CV/CC into a r
 src/server.cpp, net.cpp   multi-client TCP server, Winsock + BSD sockets
 bench/bench.cpp           parser throughput, query round-trip latency
 fuzz/                     libFuzzer target + a GCC stand-in driver, seed corpus
-tests/unit.cpp            69 C++ checks (incl. the server-stop regression)
+tests/unit.cpp            70 C++ checks (incl. the server-stop regression)
 tests/python/             11 PyVISA tests against the running simulator
 clients/dotnet/           Scpi.Client (netstandard2.0, packed to .nupkg) + xUnit tests against the package
 include/scpi/scpi_c.h     C ABI over the engine -> scpi_native.dll / libscpi_native.so (9 exports)
@@ -148,7 +148,13 @@ Every scenario gets a fresh engine inside the test process. The real client pack
    - **Fix:** the server now tracks its client sockets. `stop()` shuts each one down and waits for the threads to exit.
    - On the C# side, `ServerHandle` holds a `DangerousAddRef` on the engine's `SafeHandle`. Even disposing (or finalizing) the engine first can't free it under a live server. There is a test for that order.
 
-3. **The fault proxy itself was flaky.** "Drop after line N" waited 20 ms before closing, and sometimes the response got through in that window: 1 failure in 3 runs. Once a cut is decided, the proxy now discards the response, so the fault means the same thing every time.
+3. **The first fix for bug 2 made `stop()` take 2 minutes on Windows.** After the fix, CI was green on both OSes, but the Windows xUnit run took 4 minutes against 1 s on Linux. Per-test timings showed that the two tests which stop the server with a client still connected took exactly 2 minutes each.
+   - On Windows, `shutdown(SD_BOTH)` doesn't complete a `recv()` that is already blocked in another thread. That `recv` only returned when the FIN_WAIT_2 timer, 120 s, tore the connection down.
+   - **Fix:** `shutdown` + `CancelIoEx` on each client socket, re-issued every 100 ms while threads remain. The owning thread still closes the socket, so a handle value can't be reused under it.
+   - **Result:** those two tests went from 2 m to 2–4 ms, and the suite from 4.0 minutes to 2.2 s.
+   - Both the C++ and C# tests now assert that `stop()` takes under 5 s, so a regression fails instead of just running slowly.
+
+4. **The fault proxy itself was flaky.** "Drop after line N" waited 20 ms before closing, and sometimes the response got through in that window: 1 failure in 3 runs. Once a cut is decided, the proxy now discards the response, so the fault means the same thing every time.
 
 **What the P/Invoke boundary costs** (WSL2, i5-9300H, .NET 8, median of 7 batches, 3 runs, [`results/simhost-bench-linux-wsl2.txt`](results/simhost-bench-linux-wsl2.txt)):
 
@@ -159,6 +165,13 @@ Every scenario gets a fresh engine inside the test process. The real client pack
 | `engine.Execute("MEAS:VOLT?")` from C# | 983–1,153 |
 | same line, C++ calling the parser directly (same session) | 901–1,931 |
 | same query over loopback TCP with Scpi.Client | 84,665–119,176 |
+
+GitHub CI runners, one run each, `MEAS:VOLT?`:
+
+| runner | P/Invoke | in-process | TCP |
+|---|---:|---:|---:|
+| Ubuntu 24.04 | 2 ns | 743 ns | 27.6 µs |
+| Windows Server 2022 | 1 ns | 742 ns | 30.4 µs |
 
 - The boundary is not where the time goes. The calls use `LibraryImport`, which generates the marshalling at compile time. The arguments are a UTF-8 string, a stack buffer and an int.
 - Calling from C# costs the same as calling from C++, within this machine's noise. I can't resolve a marshalling overhead below about 100 ns here.
