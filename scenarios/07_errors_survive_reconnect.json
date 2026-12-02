@@ -1,0 +1,15 @@
+// The error queue belongs to the instrument, not the connection: an error from
+// the dropped session is still there after reconnecting. A host that reconnects
+// must drain it (or *CLS) before trusting the next SYST:ERR? check.
+{
+  "name": "error queue survives a dropped connection",
+  "steps": [
+    { "do": "send",   "line": "*RST;*CLS" },
+    { "do": "send",   "line": "VOLT 99" },
+    { "do": "fault",  "kind": "DropAfterLines", "arg": 1 },
+    { "do": "send",   "line": "CURR 9", "fails": "disconnected" },
+    { "do": "reconnect" },
+    { "do": "errors", "codes": [-222, -222] },
+    { "do": "errors", "codes": [] }
+  ]
+}

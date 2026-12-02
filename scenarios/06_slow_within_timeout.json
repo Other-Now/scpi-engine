@@ -1,0 +1,13 @@
+// Slow but inside the timeout: no false timeouts, values correct.
+{
+  "name": "slow responses inside the timeout are fine",
+  "clientTimeoutMs": 1000,
+  "steps": [
+    { "do": "send",   "line": "*RST;*CLS;VOLT 7" },
+    { "do": "fault",  "kind": "DelayResponses", "arg": 150 },
+    { "do": "query",  "line": "VOLT?", "expect": "7" },
+    { "do": "query",  "line": "*IDN?", "expect": "SCPI-ENGINE,SIM-PSU2,0001,1.0" },
+    { "do": "fault",  "kind": "None" },
+    { "do": "errors", "codes": [] }
+  ]
+}

@@ -33,16 +33,36 @@ namespace Scpi
             : base("instrument reported: " + string.Join("; ", errors)) { Errors = errors; }
     }
 
+    /// <summary>A query got no complete response within the timeout.</summary>
+    public sealed class ScpiTimeoutException : IOException
+    {
+        /// <summary>Creates the exception.</summary>
+        public ScpiTimeoutException(string query, Exception inner)
+            : base($"no response to '{query}' within the timeout; the client is now faulted", inner) { }
+    }
+
     /// <summary>
     /// SCPI over a raw TCP socket: newline-terminated commands and responses.
     /// Not thread-safe; use one client per thread.
     /// </summary>
+    /// <remarks>
+    /// After a timeout or I/O error the client is <see cref="Faulted"/> and
+    /// every further call throws <see cref="InvalidOperationException"/>;
+    /// dispose it and connect again. The late response to the timed-out query
+    /// may still arrive, and SCPI responses carry no request id, so a client
+    /// that kept going would hand that answer to the next query. 1.0.0 did
+    /// exactly that (results/client-1.0.0-after-timeout.txt).
+    /// </remarks>
     public sealed class ScpiClient : IDisposable
     {
         private readonly TcpClient _tcp;
         private readonly NetworkStream _stream;
         private readonly byte[] _buf = new byte[4096];
         private int _start, _end;
+        private string? _faultReason;
+
+        /// <summary>True once a timeout or I/O error has made the response stream untrustworthy.</summary>
+        public bool Faulted => _faultReason != null;
 
         /// <summary>Connects to an instrument.</summary>
         public ScpiClient(string host, int port = 5025, int timeoutMs = 3000)
@@ -55,8 +75,17 @@ namespace Scpi
         /// <summary>Sends one program message.</summary>
         public void Write(string command)
         {
+            ThrowIfFaulted();
             var bytes = Encoding.ASCII.GetBytes(command + "\n");
-            _stream.Write(bytes, 0, bytes.Length);
+            try
+            {
+                _stream.Write(bytes, 0, bytes.Length);
+            }
+            catch (IOException ex)
+            {
+                _faultReason = "write failed: " + ex.Message;
+                throw;
+            }
         }
 
         /// <summary>
@@ -71,7 +100,23 @@ namespace Scpi
         public string Query(string query)
         {
             Write(query);
-            return ReadLine();
+            try
+            {
+                return ReadLine();
+            }
+            catch (IOException ex)
+            {
+                bool timedOut = ex.InnerException is SocketException se && se.SocketErrorCode == SocketError.TimedOut;
+                _faultReason = (timedOut ? "timed out on " : "read failed on ") + query;
+                if (timedOut) throw new ScpiTimeoutException(query, ex);
+                throw;
+            }
+        }
+
+        private void ThrowIfFaulted()
+        {
+            if (_faultReason != null)
+                throw new InvalidOperationException($"SCPI client is faulted ({_faultReason}); reconnect");
         }
 
         /// <summary>Queries a single number.</summary>
@@ -130,7 +175,10 @@ namespace Scpi
                     return line.ToString().TrimEnd('\r');
                 }
                 line.Append(Encoding.ASCII.GetString(_buf, _start, _end - _start));
-                _start = 0;
+                // Empty the buffer before reading. 1.0.0 reset only _start, so
+                // when Read threw, _end kept its old value and the next call
+                // re-read bytes that had already been returned.
+                _start = _end = 0;
                 _end = _stream.Read(_buf, 0, _buf.Length);
                 if (_end <= 0) throw new IOException("instrument closed the connection");
             }

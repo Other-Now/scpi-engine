@@ -1,0 +1,20 @@
+// A response arrives after the client's timeout. The late answer must never be
+// returned for a later query (Scpi.Client 1.0.0 did that: see
+// results/client-1.0.0-after-timeout.txt). 1.1.0 faults the client instead.
+{
+  "name": "query timeout faults the client; reconnect reads correct values",
+  "clientTimeoutMs": 200,
+  "steps": [
+    { "do": "send",   "line": "*RST;*CLS;VOLT 5;CURR 1;:SIM1:LOAD 10" },
+    { "do": "fault",  "kind": "DelayResponses", "arg": 600 },
+    { "do": "query",  "line": "CURR?", "fails": "timeout" },
+    { "do": "fault",  "kind": "None" },
+    { "do": "wait",   "arg": 700 },
+    { "do": "query",  "line": "SIM1:LOAD?", "fails": "faulted" },
+    { "do": "reconnect" },
+    { "do": "query",  "line": "SIM1:LOAD?", "expect": "10" },
+    { "do": "query",  "line": "VOLT?", "expect": "5" },
+    { "do": "query",  "line": "CURR?", "expect": "1" },
+    { "do": "errors", "codes": [] }
+  ]
+}

@@ -4,7 +4,10 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
+#include <mutex>
+#include <set>
 #include <string>
 
 #include "scpi/instrument.hpp"
@@ -27,6 +30,8 @@ class Server {
   bool listen();  // false if the port can't be bound
   uint16_t port() const { return port_; }
   void run();  // accept loop; returns after stop()
+  // Stops accepting, shuts down every client connection and waits for the
+  // client threads to finish, so the PowerSupply may be destroyed afterwards.
   void stop();
   int clients() const { return clients_.load(); }
 
@@ -39,6 +44,9 @@ class Server {
   uint16_t port_ = 0;
   std::atomic<bool> stopping_{false};
   std::atomic<int> clients_{0};
+  std::mutex mu_;  // guards conns_
+  std::condition_variable idle_;
+  std::set<net::socket_t> conns_;
 };
 
 }  // namespace scpi

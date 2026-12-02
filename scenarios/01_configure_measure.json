@@ -1,0 +1,14 @@
+// Baseline, no faults: configure channel 2, check CV/CC against the 10 ohm load.
+{
+  "name": "configure and measure (no faults)",
+  "steps": [
+    { "do": "send",   "line": "*RST;*CLS" },
+    { "do": "send",   "line": "SOUR2:VOLT 12;CURR 0.5;:OUTP2 ON" },
+    { "do": "query",  "line": "MEAS2:VOLT?;CURR?", "expect": "5;0.5" },
+    { "do": "query",  "line": "OUTP2:MODE?", "expect": "CC" },
+    { "do": "send",   "line": "SOUR2:CURR 2" },
+    { "do": "query",  "line": "OUTP2:MODE?;:MEAS2:VOLT?", "expect": "CV;12" },
+    { "do": "engine", "line": "SOUR2:VOLT?;CURR?", "expect": "12;2" },
+    { "do": "errors", "codes": [] }
+  ]
+}

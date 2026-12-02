@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>Scpi</RootNamespace>
     <PackageId>Scpi.Client</PackageId>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Authors>Manprit</Authors>
     <Description>Minimal SCPI client for LAN instruments (raw socket, port 5025).</Description>
     <PackageTags>scpi;instrument;test-and-measurement</PackageTags>

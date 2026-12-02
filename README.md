@@ -2,6 +2,8 @@
 
 A SCPI command parser and a simulated LAN instrument in C++17, built and tested on Windows and Linux. The repo also has a C# client shipped as a NuGet package, a Conan package for the library, and a PyVISA test suite.
 
+It also has a C# simulation host. The host loads the C++ engine as a DLL through a C ABI and P/Invoke, and runs scripted JSON test scenarios. A TCP proxy injects faults into those scenarios: dropped connections, commands cut mid-line, and late responses that cause timeouts. The scenarios also send out-of-range values. The host's tests found three real bugs: two in the C# client and a use-after-free in the C++ server ([result 5](#5-c-simulation-host-engine-via-pinvoke-scripted-fault-injection)).
+
 SCPI is the text command language that test-and-measurement instruments speak (`MEAS:VOLT:DC?`, `*IDN?`). This repo implements the parser side the way an instrument's firmware would, and puts it behind TCP port 5025 the way LAN instruments do.
 
 ```
@@ -11,13 +13,20 @@ src/instrument.cpp        simulated 2-channel bench power supply (CV/CC into a r
 src/server.cpp, net.cpp   multi-client TCP server, Winsock + BSD sockets
 bench/bench.cpp           parser throughput, query round-trip latency
 fuzz/                     libFuzzer target + a GCC stand-in driver, seed corpus
-tests/unit.cpp            65 C++ checks
+tests/unit.cpp            69 C++ checks (incl. the server-stop regression)
 tests/python/             11 PyVISA tests against the running simulator
 clients/dotnet/           Scpi.Client (netstandard2.0, packed to .nupkg) + xUnit tests against the package
+include/scpi/scpi_c.h     C ABI over the engine -> scpi_native.dll / libscpi_native.so (9 exports)
+src/c_api.cpp             no exceptions across the boundary, caller-owned buffers
+tests/capi.c              the C ABI tested from plain C
+clients/dotnet/Scpi.SimHost/   C# host: P/Invoke bindings (LibraryImport + SafeHandles), fault proxy,
+                               scenario runner, `scpi-simhost run|bench`
+clients/dotnet/Scpi.SimHost.Tests/  xUnit: engine, proxy, every scenario, negative controls
+scenarios/*.json          7 scripted scenarios (faults, out-of-range values)
 conanfile.py, test_package/  Conan 2 package of the library
 ```
 
-About 1,100 lines of C++ in the library, 400 of tests/fuzz/bench, 270 of C#, 220 of Python.
+About 1,100 lines of C++ in the library, 160 of C ABI, 400 of tests/fuzz/bench, 270 of C# client, 660 of C# simulation host + 190 of its tests, 220 of Python.
 
 ## What the parser handles
 
@@ -92,6 +101,76 @@ Beyond crashes, the target checks that every response is exactly one line, that 
 - **Culture-dependent number formatting in C#.** Under `de-DE`, `$"VOLT {1.5}"` sends `VOLT 1,5`, which the instrument parses as two parameters: -108 *Parameter not allowed*. The client has `WriteInvariant(FormattableString)`, parses with `InvariantCulture`, and has a test that switches the thread culture.
 - **`windows.h` `min`/`max` macros** broke `std::min` the first time this built with MSVC; `net.hpp` defines `NOMINMAX` before including Winsock.
 
+### 5. C# simulation host: engine via P/Invoke, scripted fault injection
+
+```
+ scenario.json ──> ScenarioRunner (C#)
+                     │  send / query / errors           │ engine (state check, bypasses the network)
+                     ▼                                  ▼
+               Scpi.Client ──TCP──> FaultProxy ──TCP──> scpi_server ─┐
+                                    drop after N lines               ├─ scpi_engine  (C++, in-process,
+                                    cut mid-command                  │   loaded via P/Invoke)
+                                    delay responses                  │
+                                                    InstrumentEngine.Execute()
+```
+
+Every scenario gets a fresh engine inside the test process. The real client package talks to it through the proxy, and `engine` steps read the instrument's state directly. That is how a scenario tells "the command was lost" apart from "only the reply was lost".
+
+| scenario | fault | what it checks | result |
+|---|---|---|---|
+| 01 configure and measure | none | CV/CC values, no errors | pass |
+| 02 out-of-range values | `VOLT 30.0001`, `-0.1`, `CURR 3.5`, `1e999`, `NaN`, `5 A`, `SOUR3` | -222 / -120 / -104 / -131 / -114, and state unchanged after each | pass |
+| 03 drop after the command | cut after line 1 | client sees a disconnect, but the instrument **did** apply `VOLT 12`; after reconnect the host must re-read state, not resend | pass |
+| 04 drop mid-command | `VOLT 12.5` cut to `VOLT 1` | the fragment is not executed (voltage stays 5, not 1) | pass |
+| 05 timeout | response delayed 600 ms, client timeout 200 ms | the client faults; after reconnect every value is correct | pass (failed on client 1.0.0, see below) |
+| 06 slow but in time | 150 ms delay, 1 s timeout | no false timeouts | pass |
+| 07 errors survive a drop | drop after `VOLT 99` | the error queue belongs to the instrument: -222 is still there after reconnect | pass |
+
+7/7 scenarios pass on Linux ([`results/scenarios-linux-wsl2.txt`](results/scenarios-linux-wsl2.txt)). xUnit has 19 tests: the engine, the proxy, each scenario as a theory, and two negative controls that check a scenario *can* fail. The suite passed 20 runs in a row after the proxy fix below. Both test projects also run on the Windows CI runner, where the engine is loaded as `scpi_native.dll`.
+
+**Bugs it found**
+
+1. **The client returned the wrong answer after a timeout (Scpi.Client 1.0.0).** One query timed out and its response arrived late. After that, *every* later query returned the answer to an earlier query, and nothing threw ([`results/client-1.0.0-after-timeout.txt`](results/client-1.0.0-after-timeout.txt)):
+   ```
+   CURR?      -> IOException: ... Connection timed out.
+   SIM1:LOAD? -> +5.000000E+00   (expected +10)
+   VOLT?      -> +1.000000E+00   (expected +5)
+   CURR?      -> +1.000000E+01   (expected +1)
+   ```
+   Two causes stacked up:
+   - SCPI responses have no request id, so the late reply to `CURR?` was taken as the reply to the next query.
+   - `ReadLine` reset `_start` but not `_end` before a `Read` that then threw. The next call re-read bytes that had already been returned, which is why `SIM1:LOAD?` got the *older* `VOLT?` answer.
+
+   **Fix (1.1.0):** a timeout throws `ScpiTimeoutException` and marks the client `Faulted`. Every later call throws until the caller reconnects. The buffer is also emptied before each read. Scenario 05 and `TimeoutFaultsTheClient` cover it.
+
+2. **Use-after-free when the host stopped the server (C++).** `Server::stop()` closed the listener, but the client threads were detached and kept a reference to the `PowerSupply`. In `scpi-sim` the process just exits, so this never showed up. In a host that stops the server and frees the engine, the next command from a connected client ran on freed memory ([`results/asan-server-stop-before-fix.txt`](results/asan-server-stop-before-fix.txt), ASan heap-use-after-free in `Server::serve`).
+   - The new regression test fails on the old code in 5 of 5 runs, with an ASan stack-use-after-return in 4 of them.
+   - **Fix:** the server now tracks its client sockets. `stop()` shuts each one down and waits for the threads to exit.
+   - On the C# side, `ServerHandle` holds a `DangerousAddRef` on the engine's `SafeHandle`. Even disposing (or finalizing) the engine first can't free it under a live server. There is a test for that order.
+
+3. **The fault proxy itself was flaky.** "Drop after line N" waited 20 ms before closing, and sometimes the response got through in that window: 1 failure in 3 runs. Once a cut is decided, the proxy now discards the response, so the fault means the same thing every time.
+
+**What the P/Invoke boundary costs** (WSL2, i5-9300H, .NET 8, median of 7 batches, 3 runs, [`results/simhost-bench-linux-wsl2.txt`](results/simhost-bench-linux-wsl2.txt)):
+
+| call | ns per call |
+|---|---:|
+| empty P/Invoke round trip (`scpi_abi_version`) | 3 |
+| `engine.Execute("VOLT 5")` from C# | 398–446 |
+| `engine.Execute("MEAS:VOLT?")` from C# | 983–1,153 |
+| same line, C++ calling the parser directly (same session) | 901–1,931 |
+| same query over loopback TCP with Scpi.Client | 84,665–119,176 |
+
+- The boundary is not where the time goes. The calls use `LibraryImport`, which generates the marshalling at compile time. The arguments are a UTF-8 string, a stack buffer and an int.
+- Calling from C# costs the same as calling from C++, within this machine's noise. I can't resolve a marshalling overhead below about 100 ns here.
+- In-process execution is about 85× faster than the same query over loopback TCP. That's why the host runs scenario state checks in-process.
+
+**C ABI design points.**
+- Exceptions never cross the boundary; they come back as `SCPI_E_INTERNAL`.
+- Responses go into a buffer the caller owns. If the buffer is too small, the call returns the needed length and the caller fetches the response with `scpi_engine_last_response`, which is per thread. A naive "call again with a bigger buffer" would execute the command twice: a test runs 20 `SYST:ERR?` in one line to check that nothing is popped twice.
+- The library is built with hidden visibility, so only the 9 `scpi_*` functions are exported, on Linux (`nm -D`) and Windows (`dumpbin -exports`) alike.
+- The host checks `scpi_abi_version()` before using anything.
+- A `\0` inside a C# string would silently truncate the command at the C boundary, so `Execute` rejects it.
+
 ## Build and run
 
 Linux:
@@ -132,6 +211,12 @@ SCPI_SIM=$PWD/build/scpi-sim dotnet test clients/dotnet/ScpiClient.Tests
 
 conan profile detect && conan create .                                # builds + runs test_package
 
+# C# simulation host (needs the C ABI library from the CMake build)
+export SCPI_NATIVE=$PWD/build/libscpi_native.so    # build\Release\scpi_native.dll on Windows
+dotnet test clients/dotnet/Scpi.SimHost.Tests
+dotnet run --project clients/dotnet/Scpi.SimHost -c Release -- run scenarios
+dotnet run --project clients/dotnet/Scpi.SimHost -c Release -- bench
+
 python scripts/bench.py build          # build/Release on Windows
 cmake -S . -B build-fuzz -DCMAKE_CXX_COMPILER=clang++ -DSCPI_FUZZ=ON && cmake --build build-fuzz
 ./build-fuzz/fuzz-parser fuzz/corpus -max_total_time=300
@@ -141,7 +226,15 @@ The .NET tests reference the **packed** `Scpi.Client` from the local feed in `cl
 
 ## CI
 
-GitHub Actions, `ubuntu-24.04` and `windows-2022`: CMake build, C++ unit tests, PyVISA tests, NuGet pack + .NET tests against the package, `conan create`, and the benchmark (uploaded as an artifact). A separate job runs the clang libFuzzer target for 5 minutes under ASan + UBSan.
+GitHub Actions, `ubuntu-24.04` and `windows-2022`:
+- CMake build, the C++ unit tests and the C ABI test (Linux also runs both under ASan + UBSan);
+- the PyVISA tests;
+- NuGet pack, then the .NET client tests against the package;
+- the simulation host's xUnit tests, the scenario run and the P/Invoke benchmark;
+- `conan create`;
+- the network benchmark.
+
+Results are uploaded as artifacts. A separate job runs the clang libFuzzer target for 5 minutes under ASan + UBSan.
 
 ## Not done
 
@@ -149,3 +242,8 @@ GitHub Actions, `ubuntu-24.04` and `windows-2022`: CMake build, C++ unit tests, 
 - **No VXI-11 or HiSLIP**, only the raw socket. No USBTMC or GPIB.
 - **Not implemented:** `*SRE`/service requests, block data (`#3...`), non-decimal numbers (`#H1F` is rejected with -104), and `*OPC` tracking for overlapped commands. Every command here completes immediately.
 - **The parser isn't a full IEEE 488.2 grammar:** it ignores `;;` and doesn't report -410/-420 query errors.
+- **Simulation host limits.**
+  - Faults are injected at the TCP level on loopback, not on a real network: no packet loss, reordering or half-open connections.
+  - The client recovers from a timeout by reconnecting. It does not send a device clear, which raw sockets don't have (VXI-11 and HiSLIP do).
+  - There's no reconnect-and-retry policy: the scenarios show *why* a blind retry is wrong (03), but the host leaves the decision to the test.
+  - The P/Invoke benchmark ran on WSL2 locally. Windows numbers come only from CI.

@@ -1,10 +1,13 @@
 // Parser and instrument unit tests. No framework: CHECK records failures
 // and main() returns non-zero if any failed.
 #include <cstdio>
+#include <memory>
 #include <string>
+#include <thread>
 
 #include "scpi/instrument.hpp"
 #include "scpi/parser.hpp"
+#include "scpi/server.hpp"
 
 namespace {
 int failures = 0;
@@ -163,6 +166,29 @@ void cv_cc_model() {
   p.execute("*RST");
   CHECK_EQ(p.execute("OUTP:MODE?;:VOLT?"), string("OFF;+0.000000E+00\n"));
 }
+// Regression: stop() used to leave detached client threads holding a
+// reference to the PowerSupply (ASan heap-use-after-free once the engine was
+// embedded and destroyed; results/asan-server-stop-before-fix.txt).
+void server_stop_closes_clients() {
+  auto psu = std::make_unique<PowerSupply>();
+  scpi::ServerOptions opt;
+  opt.port = 0;
+  scpi::Server srv(*psu, opt);
+  CHECK_EQ(srv.listen(), true);
+  std::thread acceptor([&] { srv.run(); });
+  scpi::net::socket_t c = scpi::net::connect_tcp("127.0.0.1", srv.port());
+  char buf[256];
+  scpi::net::send_all(c, "*IDN?\n");
+  CHECK_EQ(scpi::net::recv_some(c, buf, sizeof buf) > 0, true);
+  srv.stop();
+  acceptor.join();
+  CHECK_EQ(srv.clients(), 0);
+  if (srv.clients() == 0) {  // else the client thread is still live; recv would block
+    psu.reset();
+    CHECK_EQ(scpi::net::recv_some(c, buf, sizeof buf), 0L);  // server side closed
+  }
+  scpi::net::close(c);
+}
 }  // namespace
 
 int main() {
@@ -174,6 +200,7 @@ int main() {
   strings_and_separators();
   error_queue_and_status();
   cv_cc_model();
+  server_stop_closes_clients();
   std::printf("%d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;
 }

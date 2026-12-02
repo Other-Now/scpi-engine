@@ -1,0 +1,65 @@
+[
+  {
+    "Name": "configure and measure (no faults)",
+    "Passed": true,
+    "Steps": 8,
+    "StepsRun": 8,
+    "Failure": null,
+    "Ms": 91.2916,
+    "Drops": 0
+  },
+  {
+    "Name": "out-of-range values are rejected, state unchanged",
+    "Passed": true,
+    "Steps": 22,
+    "StepsRun": 22,
+    "Failure": null,
+    "Ms": 16.2558,
+    "Drops": 0
+  },
+  {
+    "Name": "connection dropped after the command was delivered",
+    "Passed": true,
+    "Steps": 8,
+    "StepsRun": 8,
+    "Failure": null,
+    "Ms": 27.484,
+    "Drops": 1
+  },
+  {
+    "Name": "connection dropped mid-command, fragment not executed",
+    "Passed": true,
+    "Steps": 8,
+    "StepsRun": 8,
+    "Failure": null,
+    "Ms": 74.7904,
+    "Drops": 1
+  },
+  {
+    "Name": "query timeout faults the client; reconnect reads correct values",
+    "Passed": true,
+    "Steps": 11,
+    "StepsRun": 11,
+    "Failure": null,
+    "Ms": 913.913,
+    "Drops": 0
+  },
+  {
+    "Name": "slow responses inside the timeout are fine",
+    "Passed": true,
+    "Steps": 6,
+    "StepsRun": 6,
+    "Failure": null,
+    "Ms": 304.3501,
+    "Drops": 0
+  },
+  {
+    "Name": "error queue survives a dropped connection",
+    "Passed": true,
+    "Steps": 7,
+    "StepsRun": 7,
+    "Failure": null,
+    "Ms": 25.2433,
+    "Drops": 1
+  }
+]

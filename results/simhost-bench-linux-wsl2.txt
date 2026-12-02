@@ -1,0 +1,20 @@
+Ubuntu 24.04.4 LTS, .NET 8.0.33, 200,000 calls per row, median of 7 batches
+  P/Invoke round trip (scpi_abi_version)                3 ns/call  (min 2, max 15)
+  in-process Execute("MEAS:VOLT?")                   1032 ns/call  (min 886, max 1231)
+  in-process Execute("VOLT 5")                        446 ns/call  (min 397, max 458)
+  TCP Query("MEAS:VOLT?") via Scpi.Client           85133 ns/call  (min 79932, max 106775)
+Ubuntu 24.04.4 LTS, .NET 8.0.33, 200,000 calls per row, median of 7 batches
+  P/Invoke round trip (scpi_abi_version)                3 ns/call  (min 2, max 16)
+  in-process Execute("MEAS:VOLT?")                    983 ns/call  (min 889, max 1238)
+  in-process Execute("VOLT 5")                        398 ns/call  (min 371, max 431)
+  TCP Query("MEAS:VOLT?") via Scpi.Client           84665 ns/call  (min 79979, max 93769)
+Ubuntu 24.04.4 LTS, .NET 8.0.33, 200,000 calls per row, median of 7 batches
+  P/Invoke round trip (scpi_abi_version)                3 ns/call  (min 3, max 17)
+  in-process Execute("MEAS:VOLT?")                   1153 ns/call  (min 971, max 1361)
+  in-process Execute("VOLT 5")                        426 ns/call  (min 415, max 480)
+  TCP Query("MEAS:VOLT?") via Scpi.Client          119176 ns/call  (min 85430, max 225624)
+
+# Same machine, same session: C++ in-process baseline (scpi-bench parse), 3 runs
+PARSE ns_per_line=1931 lines_per_sec=517923 line="MEAS:VOLT?"
+PARSE ns_per_line=948 lines_per_sec=1054821 line="MEAS:VOLT?"
+PARSE ns_per_line=1653 lines_per_sec=604975 line="MEAS:VOLT?"

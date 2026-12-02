@@ -100,6 +100,28 @@ namespace Scpi.Tests
         }
 
         [Fact]
+        public void TimeoutFaultsTheClient()
+        {
+            // A peer that accepts and never answers.
+            var silent = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            silent.Start();
+            try
+            {
+                int port = ((System.Net.IPEndPoint)silent.LocalEndpoint).Port;
+                using var c = new ScpiClient("127.0.0.1", port, timeoutMs: 150);
+                Assert.Throws<ScpiTimeoutException>(() => c.Query("VOLT?"));
+                Assert.True(c.Faulted);
+                // A late answer would now be read as this query's; refuse instead.
+                Assert.Throws<InvalidOperationException>(() => c.Query("CURR?"));
+                Assert.Throws<InvalidOperationException>(() => c.Write("VOLT 1"));
+            }
+            finally
+            {
+                silent.Stop();
+            }
+        }
+
+        [Fact]
         public void ClientsOnSeparateThreads()
         {
             // One line is atomic on the instrument, so each thread always reads

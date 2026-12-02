@@ -1,0 +1,16 @@
+// The connection drops right after a command reached the instrument. The
+// client sees a disconnect, but the command DID run: after reconnecting, the
+// host must re-read state, not assume the write was lost and blindly resend.
+{
+  "name": "connection dropped after the command was delivered",
+  "steps": [
+    { "do": "send",   "line": "*RST;*CLS;VOLT 5" },
+    { "do": "fault",  "kind": "DropAfterLines", "arg": 1 },
+    { "do": "send",   "line": "VOLT 12", "fails": "disconnected" },
+    { "do": "engine", "line": "VOLT?", "expect": "12" },
+    { "do": "query",  "line": "VOLT?", "fails": "faulted" },
+    { "do": "reconnect" },
+    { "do": "query",  "line": "VOLT?", "expect": "12" },
+    { "do": "errors", "codes": [] }
+  ]
+}

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(scpi_engine VERSION 1.0.0 LANGUAGES CXX)
+project(scpi_engine VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -24,6 +24,21 @@ if(WIN32)
   target_link_libraries(scpi PUBLIC ws2_32)
 endif()
 
+# The engine as a shared library with a C ABI, for the C# simulation host
+# (P/Invoke). Built from the sources rather than the static library so that
+# hidden visibility applies to everything and only scpi_* is exported.
+option(SCPI_NATIVE "Build the scpi_native shared library (C ABI)" ON)
+if(SCPI_NATIVE)
+  add_library(scpi_native SHARED src/c_api.cpp src/parser.cpp src/instrument.cpp src/net.cpp src/server.cpp)
+  target_include_directories(scpi_native PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+  target_compile_definitions(scpi_native PRIVATE SCPI_NATIVE_BUILD)
+  set_target_properties(scpi_native PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+  target_link_libraries(scpi_native PRIVATE Threads::Threads)
+  if(WIN32)
+    target_link_libraries(scpi_native PRIVATE ws2_32)
+  endif()
+endif()
+
 include(GNUInstallDirs)
 install(TARGETS scpi EXPORT scpiTargets)
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
@@ -39,6 +54,11 @@ if(SCPI_BUILD_TOOLS)
 
   enable_testing()
   add_test(NAME unit COMMAND scpi-unit)
+  if(SCPI_NATIVE)
+    add_executable(scpi-capi-test tests/capi.c)
+    target_link_libraries(scpi-capi-test PRIVATE scpi_native)
+    add_test(NAME capi COMMAND scpi-capi-test)
+  endif()
 endif()
 
 if(SCPI_FUZZ)

@@ -21,23 +21,49 @@ void Server::run() {
       continue;
     }
     net::set_nodelay(s, opt_.nodelay);
-    ++clients_;
+    {
+      std::lock_guard<std::mutex> lk(mu_);
+      if (stopping_) {  // stop() ran between accept() and here
+        net::close(s);
+        break;
+      }
+      conns_.insert(s);
+      ++clients_;
+    }
     std::thread([this, s] {
       serve(s);
+      std::lock_guard<std::mutex> lk(mu_);
+      conns_.erase(s);
       net::close(s);
-      --clients_;
+      if (--clients_ == 0) idle_.notify_all();
     }).detach();
   }
 }
 
-void Server::stop() {
-  if (stopping_.exchange(true) || listener_ == net::kInvalid) return;
+namespace {
+void shutdown_both(net::socket_t s) {
 #ifdef _WIN32
-  shutdown(listener_, SD_BOTH);
+  shutdown(s, SD_BOTH);
 #else
-  shutdown(listener_, SHUT_RDWR);  // wakes a blocked accept() on Linux
+  shutdown(s, SHUT_RDWR);
 #endif
+}
+}  // namespace
+
+void Server::stop() {
+  {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (stopping_.exchange(true) || listener_ == net::kInvalid) return;
+  }
+  shutdown_both(listener_);  // wakes a blocked accept() on Linux
   net::close(listener_);
+  // Client threads use psu_. They used to be detached and simply outlive the
+  // server: harmless in scpi-sim, which exits, but a use-after-free once the
+  // engine is embedded in a host that stops the server and frees the engine
+  // (results/asan-server-stop-before-fix.txt). Wake each recv() and wait.
+  std::unique_lock<std::mutex> lk(mu_);
+  for (net::socket_t s : conns_) shutdown_both(s);
+  idle_.wait(lk, [this] { return clients_.load() == 0; });
 }
 
 void Server::serve(net::socket_t s) {

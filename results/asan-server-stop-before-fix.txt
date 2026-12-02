@@ -1,0 +1,15 @@
+# scratch repro (before fix): stop server, destroy engine, client still connected sends VOLT 5
+=================================================================
+==106048==ERROR: AddressSanitizer: heap-use-after-free on address 0x507000000100 at pc 0x654d8d3627d3 bp 0x7bec6b0f3a50 sp 0x7bec6b0f3a40
+READ of size 8 at 0x507000000100 thread T2
+    #0 0x654d8d3627d2 in scpi::Server::serve(int) src/server.cpp:59
+    #1 0x654d8d36204e in operator() src/server.cpp:26
+    #2 0x654d8d363333 in __invoke_impl<void, scpi::Server::run()::<lambda()> > /usr/include/c++/13/bits/invoke.h:61
+    #3 0x654d8d3632f6 in __invoke<scpi::Server::run()::<lambda()> > /usr/include/c++/13/bits/invoke.h:96
+    #4 0x654d8d3632a3 in _M_invoke<0> /usr/include/c++/13/bits/std_thread.h:292
+    #5 0x654d8d363277 in operator() /usr/include/c++/13/bits/std_thread.h:299
+    #6 0x654d8d36325b in _M_run /usr/include/c++/13/bits/std_thread.h:244
+    #7 0x7bec6f8ecdb3  (/lib/x86_64-linux-gnu/libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #8 0x7bec6fc5ea41 in asan_thread_start ../../../../src/libsanitizer/asan/asan_interceptors.cpp:234
+    #9 0x7bec6f49cb63  (/lib/x86_64-linux-gnu/libc.so.6+0x9cb63) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+    #10 0x7bec6f529e8b  (/lib/x86_64-linux-gnu/libc.so.6+0x129e8b) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)

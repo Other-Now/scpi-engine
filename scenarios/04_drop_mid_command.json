@@ -1,0 +1,15 @@
+// The connection drops in the middle of a program message: "VOLT 12.5" is cut
+// to "VOLT 1". The instrument must not execute the fragment (it would set 1 V).
+{
+  "name": "connection dropped mid-command, fragment not executed",
+  "steps": [
+    { "do": "send",   "line": "*RST;*CLS;VOLT 5" },
+    { "do": "fault",  "kind": "Truncate", "arg": 6 },
+    { "do": "send",   "line": "VOLT 12.5", "fails": "disconnected" },
+    { "do": "wait",   "arg": 50 },
+    { "do": "engine", "line": "VOLT?", "expect": "5" },
+    { "do": "reconnect" },
+    { "do": "query",  "line": "VOLT?", "expect": "5" },
+    { "do": "errors", "codes": [] }
+  ]
+}

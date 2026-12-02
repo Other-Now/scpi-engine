@@ -29,9 +29,21 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then BIN=build/Release; EXT=.exe; else BIN=build; EXT=; fi
           echo "BIN=$PWD/$BIN" >> "$GITHUB_ENV"
           echo "SCPI_SIM=$PWD/$BIN/scpi-sim$EXT" >> "$GITHUB_ENV"
+          # A native Windows path (D:/a/...): .NET's File.Exists gets it as-is.
+          if [ "$RUNNER_OS" = Windows ]; then NATIVE=$(cygpath -m "$PWD/$BIN/scpi_native.dll"); else NATIVE=$PWD/$BIN/libscpi_native.so; fi
+          echo "SCPI_NATIVE=$NATIVE" >> "$GITHUB_ENV"
 
-      - name: C++ unit tests
+      - name: C++ unit tests + C ABI test
         run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: C++ tests under ASan + UBSan (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          SAN="-fsanitize=address,undefined -fno-sanitize-recover=all -g -O1"
+          cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="$SAN" -DCMAKE_C_FLAGS="$SAN" \
+            -DCMAKE_EXE_LINKER_FLAGS="$SAN" -DCMAKE_SHARED_LINKER_FLAGS="$SAN"
+          cmake --build build-asan -j 4 --target scpi-unit scpi-capi-test
+          ctest --test-dir build-asan --output-on-failure
 
       - name: Python / PyVISA tests
         run: |
@@ -42,6 +54,16 @@ jobs:
         run: |
           dotnet pack clients/dotnet/ScpiClient -c Release -o artifacts/nuget
           dotnet test clients/dotnet/ScpiClient.Tests
+
+      - name: C# simulation host - xUnit (engine loaded via P/Invoke, fault injection)
+        run: dotnet test clients/dotnet/Scpi.SimHost.Tests
+
+      - name: C# simulation host - run scenarios and P/Invoke bench
+        run: |
+          dotnet build -c Release clients/dotnet/Scpi.SimHost
+          HOST="dotnet clients/dotnet/Scpi.SimHost/bin/Release/net8.0/scpi-simhost.dll"
+          $HOST run scenarios --json "results/scenarios-ci-${{ matrix.os }}.json" | tee "results/scenarios-ci-${{ matrix.os }}.txt"
+          $HOST bench | tee "results/simhost-bench-ci-${{ matrix.os }}.txt"
 
       - name: Conan package
         run: |
@@ -57,6 +79,8 @@ jobs:
           name: results-${{ matrix.os }}
           path: |
             results/bench-ci-*.txt
+            results/scenarios-ci-*
+            results/simhost-bench-ci-*.txt
             artifacts/nuget/*.nupkg
 
   fuzz:

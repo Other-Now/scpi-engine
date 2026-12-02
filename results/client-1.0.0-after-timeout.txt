@@ -1,0 +1,8 @@
+# Scpi.Client 1.0.0, one query timed out (200 ms client timeout, proxy delays the response 500 ms).
+# Instrument state: VOLT 5, CURR 1, SIM1:LOAD 10. Produced by a scratch program using FaultProxy + InstrumentEngine.
+VOLT?      -> +5.000000E+00   (expected +5)
+CURR?      -> IOException: Unable to read data from the transport connection: Connection timed out.
+SIM1:LOAD? -> +5.000000E+00   (expected +10)
+VOLT?      -> +1.000000E+00   (expected +5)
+CURR?      -> +1.000000E+01   (expected +1)
+SIM1:LOAD? -> +5.000000E+00   (expected +10)

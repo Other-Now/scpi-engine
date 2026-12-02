@@ -1,0 +1,8 @@
+PASS   8/8  steps       91 ms  drops=0  configure and measure (no faults)
+PASS  22/22 steps       16 ms  drops=0  out-of-range values are rejected, state unchanged
+PASS   8/8  steps       27 ms  drops=1  connection dropped after the command was delivered
+PASS   8/8  steps       75 ms  drops=1  connection dropped mid-command, fragment not executed
+PASS  11/11 steps      914 ms  drops=0  query timeout faults the client; reconnect reads correct values
+PASS   6/6  steps      304 ms  drops=0  slow responses inside the timeout are fine
+PASS   7/7  steps       25 ms  drops=1  error queue survives a dropped connection
+7/7 scenarios passed

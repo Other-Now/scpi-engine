@@ -24,6 +24,7 @@ class ScpiEngineConan(ConanFile):
     def generate(self):
         tc = CMakeToolchain(self)
         tc.variables["SCPI_BUILD_TOOLS"] = False
+        tc.variables["SCPI_NATIVE"] = False  # the C ABI DLL is for the .NET host, not this package
         tc.generate()
 
     def build(self):

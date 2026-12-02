@@ -1,0 +1,29 @@
+// Out-of-range and malformed values (NaN is a mnemonic where a number belongs: -104): each is rejected with the right SCPI
+// error and leaves the setting exactly as it was (checked in-process).
+{
+  "name": "out-of-range values are rejected, state unchanged",
+  "steps": [
+    { "do": "send",   "line": "*RST;*CLS;VOLT 5;CURR 1" },
+    { "do": "send",   "line": "VOLT 30.0001" },
+    { "do": "errors", "codes": [-222] },
+    { "do": "send",   "line": "VOLT -0.1" },
+    { "do": "errors", "codes": [-222] },
+    { "do": "send",   "line": "CURR 3.5" },
+    { "do": "errors", "codes": [-222] },
+    { "do": "send",   "line": "VOLT 1e999" },
+    { "do": "errors", "codes": [-120] },
+    { "do": "send",   "line": "VOLT NaN" },
+    { "do": "errors", "codes": [-104] },
+    { "do": "send",   "line": "VOLT 40 mV" },
+    { "do": "engine", "line": "VOLT?;CURR?", "expect": "0.04;1" },
+    { "do": "send",   "line": "VOLT 5" },
+    { "do": "send",   "line": "VOLT 31 V" },
+    { "do": "send",   "line": "VOLT 5 A" },
+    { "do": "send",   "line": "SOUR3:VOLT 1" },
+    { "do": "errors", "codes": [-222, -131, -114] },
+    { "do": "engine", "line": "VOLT?;CURR?;:SOUR2:VOLT?", "expect": "5;1;0" },
+    { "do": "send",   "line": "VOLT MAX;CURR MIN" },
+    { "do": "query",  "line": "VOLT?;CURR?", "expect": "30;0" },
+    { "do": "errors", "codes": [] }
+  ]
+}
